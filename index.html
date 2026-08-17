@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Homelab Traffic Atlas</title>
+<style>
+  :root {
+    --bg: #f4f1e8;
+    --panel: #ffffff;
+    --panel-2: #ece6d6;
+    --border: #d9d0b8;
+    --text: #241f16;
+    --text-dim: #6b6252;
+    --text-faint: #8c8371;
+    --wire: #a89d84;
+    --teal: #1f7d70;
+    --teal-bg: #e2f0ea;
+    --amber: #a35a12;
+    --amber-bg: #f6e6d2;
+    --violet: #5b4aa8;
+    --violet-bg: #e9e4f7;
+    --warn: #a3311c;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171b;
+      --panel: #1b1f24;
+      --panel-2: #21262c;
+      --border: #333a41;
+      --text: #eae6da;
+      --text-dim: #a29b8c;
+      --text-faint: #756e60;
+      --wire: #565e66;
+      --teal: #6bcabb;
+      --teal-bg: #17322c;
+      --amber: #e4a15c;
+      --amber-bg: #3a2a16;
+      --violet: #a99bea;
+      --violet-bg: #292342;
+      --warn: #e2765f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171b;
+    --panel: #1b1f24;
+    --panel-2: #21262c;
+    --border: #333a41;
+    --text: #eae6da;
+    --text-dim: #a29b8c;
+    --text-faint: #756e60;
+    --wire: #565e66;
+    --teal: #6bcabb;
+    --teal-bg: #17322c;
+    --amber: #e4a15c;
+    --amber-bg: #3a2a16;
+    --violet: #a99bea;
+    --violet-bg: #292342;
+    --warn: #e2765f;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+  ::selection { background: var(--teal-bg); color: var(--teal); }
+  a { color: var(--teal); }
+  h1, h2, h3 { text-wrap: balance; font-weight: 700; margin: 0; }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    text-transform: lowercase;
+  }
+  header { margin-bottom: 36px; }
+  header h1 {
+    font-family: var(--font-mono);
+    font-size: 32px;
+    letter-spacing: -0.01em;
+    margin: 6px 0 10px;
+  }
+  header p.lede {
+    color: var(--text-dim);
+    max-width: 62ch;
+    font-size: 15.5px;
+    margin: 0 0 18px;
+  }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; }
+  .stat {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    border-radius: 5px;
+    padding: 6px 11px;
+    color: var(--text-dim);
+  }
+  .stat b { color: var(--text); font-weight: 700; }
+
+  section { margin-top: 52px; }
+  h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  figure { margin: 0; }
+  .diagram-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  svg.atlas { display: block; width: 100%; height: auto; min-width: 900px; }
+  figcaption {
+    margin-top: 12px;
+    font-size: 13.5px;
+    color: var(--text-dim);
+    max-width: 74ch;
+  }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 18px; font-size: 13px; }
+  .legend span.sw {
+    display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    margin-right: 7px; vertical-align: -1px;
+  }
+  .legend .item { color: var(--text-dim); }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 20px;
+  }
+  .card h3 {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+  }
+  .card.wide { grid-column: 1 / -1; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  table.data-table { table-layout: auto; }
+  th, td { text-align: left; padding: 7px 10px 7px 0; vertical-align: top; }
+  thead th {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-faint);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+  tbody tr { border-bottom: 1px solid var(--panel-2); }
+  tbody tr:last-child { border-bottom: none; }
+  td.mono, code, .mono { font-family: var(--font-mono); font-size: 12.8px; }
+  .table-scroll { overflow-x: auto; }
+
+  .pill {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .pill.teal { color: var(--teal); border-color: var(--teal); background: var(--teal-bg); }
+  .pill.amber { color: var(--amber); border-color: var(--amber); background: var(--amber-bg); }
+  .pill.violet { color: var(--violet); border-color: var(--violet); background: var(--violet-bg); }
+  .pill.warn { color: var(--warn); border-color: var(--warn); }
+
+  .playbook-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .symptom {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--text-faint);
+    border-radius: 6px;
+    padding: 16px 18px;
+  }
+  .symptom .tag {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-faint);
+  }
+  .symptom .what {
+    font-weight: 700;
+    margin: 6px 0 10px;
+    font-size: 14.5px;
+  }
+  .symptom .row { display: flex; gap: 8px; font-size: 13.5px; color: var(--text-dim); margin-bottom: 4px; }
+  .symptom .row b { color: var(--text-faint); font-weight: 600; min-width: 40px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 2px; font-family: var(--font-mono); }
+  .symptom .row span { flex: 1; }
+  .symptom code { background: var(--panel-2); padding: 1px 5px; border-radius: 3px; }
+
+  footer {
+    margin-top: 56px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+  }
+  footer a { color: var(--text-dim); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .symptom, .card { transition: border-color 0.15s ease; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">sarsha.co.il · docker VM 192.168.20.107</div>
+  <h1>Homelab Traffic Atlas</h1>
+  <p class="lede">
+    How a request gets from the internet, the LAN, or a Netbird peer to a
+    running container — and where to look first when it doesn't. Companion
+    to <span class="mono">docs/architecture.md</span> in the repo.
+  </p>
+  <div class="stats">
+    <div class="stat"><b>5</b> stacks</div>
+    <div class="stat"><b>~31</b> hostnames</div>
+    <div class="stat"><b>3</b> ingress paths</div>
+    <div class="stat"><b>1</b> service on the public entrypoint</div>
+    <div class="stat"><b>6</b> non-container backends</div>
+    <div class="stat"><b>7</b> Netbird access policies</div>
+  </div>
+</header>
+
+<section id="diagram">
+  <h2>Traffic flow</h2>
+  <figure>
+    <div class="diagram-wrap">
+      <svg class="atlas" viewBox="0 0 1760 620" role="img" aria-label="Diagram showing three ingress paths — LAN/Netbird clients, WAN clients through the router, and Cloudflare Tunnel — passing through infra-traefik's five entrypoints, then splitting into a Docker provider that discovers labeled containers on five stack networks, and a file provider that routes to six non-container hosts.">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--wire)"></path>
+          </marker>
+        </defs>
+
+        <!-- ===== connectors (drawn first, under boxes) ===== -->
+        <g fill="none" stroke="var(--wire)" stroke-width="1.6">
+          <!-- LAN/Netbird -> web / websecure -->
+          <path d="M240,55 L560,50" marker-end="url(#arrow)"></path>
+          <path d="M240,110 L560,130" marker-end="url(#arrow)"></path>
+          <!-- web -> websecure internal redirect -->
+          <path d="M675,80 L675,100" marker-end="url(#arrow)"></path>
+          <!-- WAN clients -> Router -->
+          <path d="M240,290 L290,290" marker-end="url(#arrow)"></path>
+          <!-- Router -> public-web / public -->
+          <path d="M470,260 L560,250" marker-end="url(#arrow)"></path>
+          <path d="M470,320 L560,330" marker-end="url(#arrow)"></path>
+          <!-- public-web redirect back to Router -->
+          <path d="M560,235 C 500,200 470,200 472,222" marker-end="url(#arrow)"></path>
+          <!-- CF tunnel -> cloudflared -->
+          <path d="M240,455 L290,455" marker-end="url(#arrow)"></path>
+          <!-- cloudflared -> tunnel entrypoint -->
+          <path d="M470,455 L560,455" marker-end="url(#arrow)"></path>
+          <!-- websecure/public/tunnel -> docker provider -->
+          <path d="M790,130 C 830,150 830,170 860,190" marker-end="url(#arrow)"></path>
+          <path d="M790,330 C 830,300 830,260 860,240" marker-end="url(#arrow)"></path>
+          <path d="M790,455 C 840,420 840,340 860,290" marker-end="url(#arrow)"></path>
+          <!-- websecure -> file provider (elbow) -->
+          <path d="M790,150 L 830,150 L 830,490 L 860,490" marker-end="url(#arrow)"></path>
+          <!-- providers -> target boxes -->
+          <path d="M1040,220 L1080,220" marker-end="url(#arrow)"></path>
+          <path d="M1040,490 L1080,490" marker-end="url(#arrow)"></path>
+        </g>
+
+        <!-- ===== labels on connectors ===== -->
+        <g font-family="var(--font-mono)" font-size="11" fill="var(--text-faint)">
+          <text x="270" y="45">:80</text>
+          <text x="270" y="122">:443</text>
+          <text x="690" y="93" font-size="10">redirect</text>
+          <text x="352" y="248">DNAT :8080</text>
+          <text x="352" y="345">DNAT :8443</text>
+          <text x="478" y="205" font-size="10">redirect, port omitted</text>
+          <text x="352" y="447">tunnel token</text>
+        </g>
+
+        <!-- ===== sources ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="20" y="20" width="220" height="140" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="36" y="70" font-size="14" font-weight="700" fill="var(--text)">LAN / Netbird clients</text>
+          <text x="36" y="92" font-size="11.5" fill="var(--text-dim)">*.sarsha.co.il → .107</text>
+          <text x="36" y="108" font-size="11.5" fill="var(--text-dim)">VPN or LAN only</text>
+
+          <rect x="20" y="220" width="220" height="140" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="36" y="280" font-size="14" font-weight="700" fill="var(--text)">WAN clients</text>
+          <text x="36" y="302" font-size="11.5" fill="var(--text-dim)">family + public internet</text>
+          <text x="36" y="318" font-size="11.5" fill="var(--text-dim)">jelly.sarsha.co.il, DDNS-tracked</text>
+
+          <rect x="20" y="420" width="220" height="70" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="36" y="450" font-size="14" font-weight="700" fill="var(--text)">Cloudflare Tunnel</text>
+          <text x="36" y="470" font-size="11.5" fill="var(--text-dim)">media + torrent only</text>
+        </g>
+
+        <!-- ===== translation ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="290" y="220" width="180" height="140" rx="7" fill="var(--panel-2)" stroke="var(--border)"></rect>
+          <text x="306" y="285" font-size="14" font-weight="700" fill="var(--text)">Router</text>
+          <text x="306" y="307" font-size="11.5" fill="var(--text-dim)">DNAT rewrites the</text>
+          <text x="306" y="322" font-size="11.5" fill="var(--text-dim)">destination only —</text>
+          <text x="306" y="337" font-size="11.5" fill="var(--text-dim)">client IP is preserved</text>
+
+          <rect x="290" y="420" width="180" height="70" rx="7" fill="var(--panel-2)" stroke="var(--border)"></rect>
+          <text x="306" y="450" font-size="13.5" font-weight="700" fill="var(--text)">infra-cloudflared</text>
+          <text x="306" y="470" font-size="11" fill="var(--text-dim)">on infra-net</text>
+        </g>
+
+        <!-- ===== entrypoints ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="560" y="20" width="230" height="60" rx="6" fill="var(--teal-bg)" stroke="var(--teal)"></rect>
+          <text x="576" y="45" font-size="13.5" font-weight="700" fill="var(--teal)" font-family="var(--font-mono)">web · :80</text>
+          <text x="576" y="63" font-size="10.8" fill="var(--text-dim)">redirect → websecure</text>
+
+          <rect x="560" y="100" width="230" height="60" rx="6" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width="2"></rect>
+          <text x="576" y="125" font-size="13.5" font-weight="700" fill="var(--teal)" font-family="var(--font-mono)">websecure · :443</text>
+          <text x="576" y="143" font-size="10.8" fill="var(--text-dim)">default for every service</text>
+
+          <rect x="560" y="220" width="230" height="60" rx="6" fill="var(--amber-bg)" stroke="var(--amber)"></rect>
+          <text x="576" y="245" font-size="13.5" font-weight="700" fill="var(--amber)" font-family="var(--font-mono)">public-web · :8080</text>
+          <text x="576" y="263" font-size="10.8" fill="var(--text-dim)">WAN HTTP → redirect</text>
+
+          <rect x="560" y="300" width="230" height="60" rx="6" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2"></rect>
+          <text x="576" y="325" font-size="13.5" font-weight="700" fill="var(--amber)" font-family="var(--font-mono)">public · :8443</text>
+          <text x="576" y="343" font-size="10.8" fill="var(--text-dim)">jelly is the ONLY router here</text>
+
+          <rect x="560" y="420" width="230" height="70" rx="6" fill="var(--violet-bg)" stroke="var(--violet)"></rect>
+          <text x="576" y="445" font-size="13.5" font-weight="700" fill="var(--violet)" font-family="var(--font-mono)">tunnel · :8081</text>
+          <text x="576" y="463" font-size="10.8" fill="var(--text-dim)">not published to host</text>
+          <text x="576" y="478" font-size="10.8" fill="var(--text-dim)">only cloudflared can reach it</text>
+        </g>
+
+        <!-- ===== providers ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="860" y="90" width="180" height="260" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="876" y="130" font-size="13.5" font-weight="700" fill="var(--text)">docker provider</text>
+          <text x="876" y="152" font-size="11" fill="var(--text-dim)">tools-dockerproxy</text>
+          <text x="876" y="167" font-size="11" fill="var(--text-dim)" font-family="var(--font-mono)">tcp://:2375</text>
+          <text x="876" y="188" font-size="11" fill="var(--text-dim)">exposedByDefault:</text>
+          <text x="876" y="203" font-size="11" fill="var(--text-dim)" font-family="var(--font-mono)">false</text>
+
+          <rect x="860" y="400" width="180" height="180" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="876" y="480" font-size="13.5" font-weight="700" fill="var(--text)">file provider</text>
+          <text x="876" y="502" font-size="11" fill="var(--text-dim)">dynamic/</text>
+          <text x="876" y="517" font-size="11" fill="var(--text-dim)">external.yaml</text>
+        </g>
+
+        <!-- ===== targets ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="1080" y="90" width="660" height="260" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="1100" y="122" font-size="13" font-weight="700" fill="var(--text)" letter-spacing="0.03em">DOCKER-DISCOVERED SERVICES</text>
+          <g font-family="var(--font-mono)" font-size="11.5" fill="var(--text-dim)">
+            <text x="1100" y="150">infra-net</text>
+            <text x="1210" y="150">iot-net</text>
+            <text x="1300" y="150">media-net</text>
+            <text x="1410" y="150">storage-net</text>
+            <text x="1540" y="150">tools-net</text>
+          </g>
+          <text x="1100" y="178" font-size="12.5" fill="var(--text-dim)" font-family="var(--font-sans)">~31 labeled services across the 5 stacks above</text>
+          <line x1="1100" y1="196" x2="1720" y2="196" stroke="var(--panel-2)"></line>
+          <text x="1100" y="222" font-size="12.5" fill="var(--text)" font-family="var(--font-sans)">• <tspan font-family="var(--font-mono)" fill="var(--amber)">jelly</tspan> — the only router on <tspan font-family="var(--font-mono)">public</tspan></text>
+          <text x="1100" y="248" font-size="12.5" fill="var(--text)" font-family="var(--font-sans)">• <tspan font-family="var(--font-mono)" fill="var(--violet)">media, torrent</tspan> — only routers on <tspan font-family="var(--font-mono)">tunnel</tspan> (2nd router, same backend)</text>
+          <text x="1100" y="274" font-size="12.5" fill="var(--text)" font-family="var(--font-sans)">• <tspan font-family="var(--font-mono)">immich-server, qbittorrent, prowlarr</tspan> — dual-homed</text>
+          <text x="1100" y="300" font-size="12.5" fill="var(--text-dim)" font-family="var(--font-sans)">full hostname → service map: README.md</text>
+
+          <rect x="1080" y="400" width="660" height="180" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="1100" y="432" font-size="13" font-weight="700" fill="var(--text)" letter-spacing="0.03em">FILE-PROVIDER HOSTS (NOT CONTAINERS)</text>
+          <g font-family="var(--font-mono)" font-size="11.5">
+            <text x="1100" y="460" fill="var(--text)">pihole <tspan fill="var(--text-faint)">.107:1709</tspan></text>
+            <text x="1310" y="460" fill="var(--text)">home <tspan fill="var(--text-faint)">.101:8123 (HA)</tspan></text>
+            <text x="1540" y="460" fill="var(--text)">pve <tspan fill="var(--text-faint)">.100:8006 🔒</tspan></text>
+            <text x="1100" y="490" fill="var(--warn)">parents-pve <tspan fill="var(--text-faint)">100.87.x:8006 🔒 ⚠</tspan></text>
+            <text x="1310" y="490" fill="var(--text)">nas <tspan fill="var(--text-faint)">.10:443 🔒</tspan></text>
+            <text x="1540" y="490" fill="var(--text)">unifi <tspan fill="var(--text-faint)">.10.1:443 🔒</tspan></text>
+          </g>
+          <text x="1100" y="518" font-size="11.5" fill="var(--text-faint)">🔒 self-signed — needs insecure-tls@file · ⚠ 502, VM not on Netbird (accepted)</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>
+      Three independent ingress paths converge on Traefik's five entrypoints. Only
+      <code>public</code> (WAN) and <code>tunnel</code> (Cloudflare) reach the internet —
+      everything else answers on <code>websecure</code> only, over LAN or Netbird. The
+      docker provider auto-discovers labeled containers; the file provider hand-routes
+      to the six things that aren't discoverable containers.
+    </figcaption>
+  </figure>
+  <div class="legend">
+    <span class="item"><span class="sw" style="background:var(--teal)"></span>internal only — LAN/Netbird</span>
+    <span class="item"><span class="sw" style="background:var(--amber)"></span>WAN-exposed via router DNAT</span>
+    <span class="item"><span class="sw" style="background:var(--violet)"></span>Cloudflare tunnel — not host-published</span>
+  </div>
+</section>
+
+<section id="netbird">
+  <h2>Netbird VPN</h2>
+  <figure>
+    <div class="diagram-wrap">
+      <svg class="atlas" viewBox="0 0 1600 620" role="img" aria-label="Diagram showing Netbird peers — admin, user and kids devices, plus two routing peers on Proxmox LXC and TrueNAS — passing through a groups-and-policies access gate with an Israel-only posture check, to reach either Home Network routed resources including the Docker VM on port 443 only, or the pve-parents direct peer used for offsite backup from TrueNAS.">
+        <defs>
+          <marker id="arrow2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--wire)"></path>
+          </marker>
+        </defs>
+
+        <!-- ===== connectors ===== -->
+        <g fill="none" stroke="var(--wire)" stroke-width="1.6">
+          <path d="M760,90 L 620,120 L 560,150" stroke-dasharray="4 4" marker-end="url(#arrow2)"></path>
+          <path d="M320,210 L380,210" marker-end="url(#arrow2)"></path>
+          <path d="M320,335 L380,300" marker-end="url(#arrow2)"></path>
+          <path d="M320,435 L380,420" marker-end="url(#arrow2)"></path>
+          <path d="M680,220 L760,220" marker-end="url(#arrow2)"></path>
+          <path d="M680,420 L760,440" marker-end="url(#arrow2)"></path>
+          <path d="M200,455 C 200,560 620,570 760,505" marker-end="url(#arrow2)"></path>
+        </g>
+
+        <g font-family="var(--font-mono)" font-size="10.5" fill="var(--text-faint)">
+          <text x="600" y="112">authorizes &amp; relays</text>
+          <text x="330" y="203">connect</text>
+          <text x="330" y="313">advertises route</text>
+          <text x="330" y="413">advertises route</text>
+          <text x="690" y="213">authorized peers</text>
+          <text x="682" y="410">authorized peers</text>
+          <text x="330" y="548">SSH :22 — offsite backup (own policy)</text>
+        </g>
+
+        <!-- ===== control plane ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="520" y="20" width="480" height="70" rx="7" fill="var(--panel-2)" stroke="var(--border)"></rect>
+          <text x="540" y="46" font-size="13.5" font-weight="700" fill="var(--text)">Netbird control plane (self-hosted)</text>
+          <text x="540" y="65" font-size="11" fill="var(--text-dim)">Oracle VPS · management + signal + relay/TURN + dashboard</text>
+          <text x="540" y="81" font-size="11" fill="var(--text-dim)" font-family="var(--font-mono)">netbird.sarsha.co.il — Cloudflare DNS-only</text>
+        </g>
+
+        <!-- ===== peers ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="40" y="150" width="280" height="120" rx="7" fill="var(--teal-bg)" stroke="var(--teal)"></rect>
+          <text x="56" y="180" font-size="13.5" font-weight="700" fill="var(--teal)">Admin / User / Kids devices</text>
+          <text x="56" y="202" font-size="11" fill="var(--text-dim)">4 personal PCs (+ phones)</text>
+          <text x="56" y="220" font-size="10.5" fill="var(--text-dim)" font-family="var(--font-mono)">agent installed · 100.x.x.x overlay IP</text>
+
+          <rect x="40" y="300" width="280" height="70" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="56" y="328" font-size="13.5" font-weight="700" fill="var(--text)">Proxmox LXC</text>
+          <text x="56" y="348" font-size="11" fill="var(--text-dim)">routing peer — Home Network</text>
+
+          <rect x="40" y="400" width="280" height="70" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="56" y="428" font-size="13.5" font-weight="700" fill="var(--text)">TrueNAS</text>
+          <text x="56" y="448" font-size="11" fill="var(--text-dim)">routing peer — Home Network</text>
+        </g>
+
+        <!-- ===== gate ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="380" y="150" width="300" height="320" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="398" y="178" font-size="12.5" font-weight="700" fill="var(--text)" letter-spacing="0.03em">GROUPS → 7 ACCESS POLICIES</text>
+          <g font-family="var(--font-mono)" font-size="11" fill="var(--text-dim)">
+            <text x="398" y="206">Services Access → Services :443</text>
+            <text x="398" y="228">Servers/Network/Computers → Admins</text>
+            <text x="398" y="250">Kids Computers Access</text>
+            <text x="398" y="272">DNS Access → UDP 53</text>
+            <text x="398" y="294">[SSH] TrueNAS → pve-parents :22</text>
+          </g>
+          <line x1="398" y1="315" x2="660" y2="315" stroke="var(--panel-2)"></line>
+          <text x="398" y="342" font-size="12" font-weight="700" fill="var(--warn)">⚑ Israel only — posture check</text>
+          <text x="398" y="362" font-size="11" fill="var(--text-dim)">gates Services Access specifically</text>
+          <text x="398" y="392" font-size="10.5" fill="var(--text-faint)">membership is a dashboard fact,</text>
+          <text x="398" y="408" font-size="10.5" fill="var(--text-faint)">not tracked here — this is what</text>
+          <text x="398" y="424" font-size="10.5" fill="var(--text-faint)">each policy is for, not who's in it</text>
+        </g>
+
+        <!-- ===== destinations ===== -->
+        <g font-family="var(--font-sans)">
+          <rect x="760" y="150" width="560" height="210" rx="7" fill="var(--panel)" stroke="var(--border)"></rect>
+          <text x="780" y="178" font-size="12.5" font-weight="700" fill="var(--text)" letter-spacing="0.03em">HOME NETWORK — ROUTED RESOURCES</text>
+          <text x="780" y="204" font-size="12" font-family="var(--font-mono)" fill="var(--teal)">Docker VM  .107 — port 443 only</text>
+          <text x="796" y="220" font-size="10.5" fill="var(--text-faint)">↳ same path as websecure :443 in the Traffic flow diagram</text>
+          <text x="780" y="246" font-size="12" font-family="var(--font-mono)" fill="var(--text)">NAS  .10</text>
+          <text x="780" y="270" font-size="12" font-family="var(--font-mono)" fill="var(--text)">4× personal PC  .10.5x</text>
+          <text x="796" y="286" font-size="10.5" fill="var(--text-faint)">Computers / Kids Computers groups</text>
+          <text x="780" y="312" font-size="12" font-family="var(--font-mono)" fill="var(--text)">Snapmaker U1  .30.210</text>
+          <text x="780" y="340" font-size="10.5" fill="var(--text-faint)">no Netbird agent on any of these — reached only via the 2 routing peers</text>
+
+          <rect x="760" y="390" width="560" height="120" rx="7" fill="var(--panel)" stroke="var(--warn)"></rect>
+          <text x="780" y="418" font-size="13" font-weight="700" fill="var(--text)">pve-parents — direct peer</text>
+          <text x="780" y="440" font-size="11" fill="var(--text-dim)" font-family="var(--font-mono)">100.87.168.10 · Proxmox @ your parents' house</text>
+          <text x="780" y="460" font-size="11" fill="var(--text-dim)">offsite backup target — TrueNAS → SSH :22</text>
+          <text x="780" y="482" font-size="10.5" fill="var(--text-faint)">= parents-pve.sarsha.co.il in Traefik (502 — Docker VM has no agent)</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>
+      Every peer — including the two routing peers — passes through the same
+      groups-and-policies gate, with one extra check: the <code>Israel only</code>
+      posture check on <code>Services Access</code>. That gate decides who
+      reaches the Docker VM's port 443 (Traefik's <code>websecure</code>
+      entrypoint) at all, before Traefik's own routing ever runs.
+    </figcaption>
+  </figure>
+  <div class="legend">
+    <span class="item"><span class="sw" style="background:var(--teal)"></span>direct peer — Netbird agent installed</span>
+    <span class="item"><span class="sw" style="background:var(--warn)"></span>flagged — special-purpose / known-limited path</span>
+  </div>
+
+  <div class="card-grid" style="margin-top:22px;">
+    <div class="card">
+      <h3>Peers &amp; roles</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Role</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td>Direct peer</td><td>family devices, <span class="mono">pve-parents</span></td></tr>
+            <tr><td>Routing peer</td><td>Proxmox LXC, TrueNAS</td></tr>
+            <tr><td>Routed resource</td><td>Docker VM, NAS, PCs, Snapmaker</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Posture check</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Check</th><th>Gates</th></tr></thead>
+          <tbody>
+            <tr><td>Israel only</td><td class="mono">Services Access</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin:12px 0 0; font-size:12.5px; color:var(--text-dim);">Geo-IP allow-list — a client outside Israel is refused on port 443 regardless of group membership.</p>
+    </div>
+    <div class="card">
+      <h3>DNS push</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Nameserver</th><th>Match domain</th><th>Groups</th></tr></thead>
+          <tbody>
+            <tr><td>Pi-hole <span class="mono">.107</span></td><td class="mono">ALL</td><td>2</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="reference">
+  <h2>Reference</h2>
+  <div class="card-grid">
+
+    <div class="card">
+      <h3>Entrypoints</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Port</th><th>Default for</th></tr></thead>
+          <tbody>
+            <tr><td class="mono"><span class="pill teal">web</span></td><td class="mono">80</td><td>redirect → websecure</td></tr>
+            <tr><td class="mono"><span class="pill teal">websecure</span></td><td class="mono">443</td><td>every service, unless stated</td></tr>
+            <tr><td class="mono"><span class="pill amber">public-web</span></td><td class="mono">8080</td><td>redirect → https</td></tr>
+            <tr><td class="mono"><span class="pill amber">public</span></td><td class="mono">8443</td><td>jelly only</td></tr>
+            <tr><td class="mono"><span class="pill violet">tunnel</span></td><td class="mono">8081</td><td>media, torrent only</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Networks</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Network</th><th>Stack(s)</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">infra-net</td><td>infra</td></tr>
+            <tr><td class="mono">iot-net</td><td>iot</td></tr>
+            <tr><td class="mono">media-net</td><td>media, storage</td></tr>
+            <tr><td class="mono">storage-net</td><td>storage</td></tr>
+            <tr><td class="mono">tools-net</td><td>tools, media</td></tr>
+            <tr><td class="mono">immich-net</td><td>storage (project-local, not external)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>External hosts</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Host</th><th>Address</th></tr></thead>
+          <tbody>
+            <tr><td>Docker VM</td><td class="mono">192.168.20.107</td></tr>
+            <tr><td>NAS</td><td class="mono">192.168.20.10</td></tr>
+            <tr><td>Proxmox</td><td class="mono">192.168.20.100</td></tr>
+            <tr><td>Home Assistant</td><td class="mono">192.168.20.101:8123</td></tr>
+            <tr><td>UniFi controller</td><td class="mono">192.168.10.1</td></tr>
+            <tr><td>parents-pve <span class="pill warn">⚠ unreachable</span></td><td class="mono">100.87.168.10:8006</td></tr>
+            <tr><td>Old NPM VM (retired)</td><td class="mono">192.168.20.120</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>NAS volumes</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Volume</th><th>Share</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">media-smb</td><td class="mono">/media</td></tr>
+            <tr><td class="mono">backups-smb</td><td class="mono">/backups</td></tr>
+            <tr><td class="mono">immich-smb</td><td class="mono">/immich</td></tr>
+            <tr><td class="mono">immich-thumb-smb</td><td class="mono">/immich-thumb</td></tr>
+            <tr><td class="mono">misc-smb</td><td class="mono">/misc</td></tr>
+            <tr><td class="mono">autobrr-smb</td><td class="mono">/autobrr</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card wide">
+      <h3>DNS &amp; Cloudflare</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Record</th><th>Points at</th><th>Managed by</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">*.sarsha.co.il (A)</td><td class="mono">192.168.20.107</td><td>manual — flip to <span class="mono">.120</span> to roll back to NPM</td></tr>
+            <tr><td class="mono">jelly.sarsha.co.il (A)</td><td>WAN IP</td><td>infra-cloudflare-ddns, automatic</td></tr>
+            <tr><td>Tunnel ingress (media, torrent)</td><td class="mono">http://infra-traefik:8081</td><td>Zero Trust dashboard, not this repo</td></tr>
+            <tr><td class="mono">netbird.sarsha.co.il (A)</td><td>Oracle VPS</td><td>DNS-only (grey cloud) — not proxied</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin:12px 0 0; font-size:12.8px; color:var(--text-dim);">
+        Three separate Cloudflare credentials, three separate jobs:
+        <span class="mono">CF_DNS_API_TOKEN</span> (Traefik's DNS-01 cert issuance),
+        <span class="mono">CF_DDNS_KEY</span> (jelly's DDNS record),
+        <span class="mono">CF_TOKEN</span> (the tunnel).
+      </p>
+    </div>
+
+    <div class="card wide">
+      <h3>Netbird access policies</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Policy</th><th>Source</th><th>Destination</th><th>Proto / Port</th></tr></thead>
+          <tbody>
+            <tr><td>Services Access</td><td>2 groups</td><td class="mono">Services</td><td class="mono">TCP 443</td></tr>
+            <tr><td>Servers access</td><td class="mono">Admins</td><td class="mono">Servers</td><td class="mono">ALL</td></tr>
+            <tr><td>Network Access</td><td class="mono">Admins</td><td class="mono">Networks</td><td class="mono">ALL</td></tr>
+            <tr><td>Kids Computers Access</td><td>2 groups</td><td class="mono">Kids Computers</td><td class="mono">ALL</td></tr>
+            <tr><td>DNS Access</td><td>2 groups</td><td class="mono">DNS</td><td class="mono">UDP 53</td></tr>
+            <tr><td>Computers Access</td><td class="mono">Admins</td><td class="mono">Computers</td><td class="mono">ALL</td></tr>
+            <tr><td>[SSH] TrueNAS to PVE Parents</td><td class="mono">truenas</td><td class="mono">pve-parents</td><td class="mono">TCP 22</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin:12px 0 0; font-size:12.8px; color:var(--text-dim);">
+        12 groups back these: <span class="mono">Admins, All, Computers, DNS, Kids,
+        Kids Computers, Networks, Proxmox Nodes, pve-ssh-allow, Servers, Services, Users</span>.
+        Exact membership is a dashboard fact — this table is for recalling what
+        each policy is <em>for</em> during debugging, not for auditing who's in what.
+      </p>
+    </div>
+
+  </div>
+</section>
+
+<section id="playbook">
+  <h2>Debugging playbook</h2>
+  <div class="playbook-grid">
+
+    <div class="symptom">
+      <div class="tag">routing</div>
+      <div class="what">A hostname 404s through Traefik</div>
+      <div class="row"><b>cause</b><span>router doesn't exist yet, or the docker provider missed a recreate</span></div>
+      <div class="row"><b>check</b><span><code>docker exec infra-traefik traefik healthcheck</code>, then the router list at <code>/api/http/routers</code></span></div>
+      <div class="row"><b>fix</b><span>confirm <code>traefik.docker.network</code> is set on multi-homed services; if labels look right but nothing shows, <code>docker restart infra-traefik</code></span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">TLS</div>
+      <div class="what">Self-signed backend 502s or shows a TLS error</div>
+      <div class="row"><b>cause</b><span>missing the insecure-tls transport</span></div>
+      <div class="row"><b>fix</b><span><code>loadbalancer.server.scheme: https</code> + <code>serverstransport: insecure-tls@file</code> — applies to portainer, pve, parents-pve, nas, unifi</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">network — expected</div>
+      <div class="what"><span class="mono">parents-pve.sarsha.co.il</span> 502s</div>
+      <div class="row"><b>cause</b><span>Docker VM has no Netbird agent — it's a <em>routed resource</em> (others reach it), it can't reach out to a peer address itself</span></div>
+      <div class="row"><b>check</b><span><code>ip route get 100.87.168.10</code> — goes via default gateway, not a netbird interface</span></div>
+      <div class="row"><b>fix</b><span>accepted state, not a bug. Only resolved by installing the Netbird agent on the VM — a deliberate scope decision.</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">netbird — routing</div>
+      <div class="what">Can't reach a home LAN resource over Netbird (NAS, a PC, the Docker VM)</div>
+      <div class="row"><b>check</b><span>Networks → Home Network → Routing Peers — the Proxmox LXC and TrueNAS must both show online</span></div>
+      <div class="row"><b>note</b><span>either one going down takes out its side of the LAN, not the whole network</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">netbird — DNS</div>
+      <div class="what">Connected to Netbird but <span class="mono">*.sarsha.co.il</span> won't resolve, or ad-blocking is off</div>
+      <div class="row"><b>check</b><span>the Pi-hole nameserver push is assigned to the peer's group — only 2 of 12 groups get it</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">netbird — security</div>
+      <div class="what">On Netbird, right group, but port 443 to <span class="mono">*.sarsha.co.il</span> still refuses or times out</div>
+      <div class="row"><b>cause</b><span>the <span class="mono">Israel only</span> posture check gates <span class="mono">Services Access</span></span></div>
+      <div class="row"><b>fix</b><span>confirm the client is geolocated in Israel — fails by design when traveling, before Traefik ever sees the request</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">netbird — backup</div>
+      <div class="what">Offsite backup (TrueNAS → pve-parents) failing</div>
+      <div class="row"><b>check</b><span><span class="mono">pve-parents</span> shows online (Netbird client up on the Proxmox node at your parents' house)</span></div>
+      <div class="row"><b>check</b><span><span class="mono">truenas</span> and <span class="mono">pve-parents</span> are still in the groups the SSH policy references</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">TLS / DNS</div>
+      <div class="what">Certificate issuance or renewal stuck</div>
+      <div class="row"><b>cause</b><span>Pi-hole cached a negative answer for the first <span class="mono">_acme-challenge</span> TXT lookup</span></div>
+      <div class="row"><b>check</b><span><code>docker logs infra-traefik | grep -i acme</code></span></div>
+      <div class="row"><b>note</b><span>the ACME resolver is already pinned to 1.1.1.1 / 8.8.8.8 for exactly this — everything else Traefik looks up still goes through Pi-hole</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">security</div>
+      <div class="what">An internal-only service answers from the WAN</div>
+      <div class="row"><b>check</b><span>off-VPN: <code>curl -sk --resolve host:443:&lt;WAN_IP&gt; ...</code> should fail or 404</span></div>
+      <div class="row"><b>fix</b><span>its router has <span class="mono">public</span> or <span class="mono">tunnel</span> in <span class="mono">entrypoints</span> when it shouldn't — every router but jelly/media/torrent should read <span class="mono">websecure</span> only</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">app config</div>
+      <div class="what">qBittorrent returns 401/403 through Traefik</div>
+      <div class="row"><b>fix</b><span>WebUI → Options → "Server domains" doesn't include the hostname. Set it to the hostname or <span class="mono">*</span>.</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">TLS / timeout</div>
+      <div class="what">Websocket features break — Portainer/Proxmox console, HA app, Vaultwarden sync, *arr live activity, Open WebUI streaming</div>
+      <div class="row"><b>check</b><span>entrypoint <span class="mono">respondingTimeouts</span> (600s on websecure/public/tunnel) and, for self-signed backends, the insecure-tls transport</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">app config — external</div>
+      <div class="what">Home Assistant returns 400 through Traefik</div>
+      <div class="row"><b>fix</b><span><span class="mono">http.trusted_proxies</span> in HA's <span class="mono">configuration.yaml</span> needs <span class="mono">192.168.20.107</span>, then a <b>full restart</b> — a reload isn't enough</span></div>
+      <div class="row"><b>note</b><span>HA lives entirely outside this repo</span></div>
+    </div>
+
+    <div class="symptom">
+      <div class="tag">checklist</div>
+      <div class="what">New routed service isn't reachable</div>
+      <div class="row"><b>check</b><span>labels present? <span class="mono">server.port</span> is the container-side port, not the 17XX host port? <code>./dc &lt;stack&gt; up &lt;service&gt;</code> run?</span></div>
+      <div class="row"><b>fix</b><span>still missing → restart <span class="mono">infra-traefik</span>, then update README's hostname table and this atlas if topology changed</span></div>
+    </div>
+
+  </div>
+</section>
+
+<footer>
+  stacks/infra/traefik.yaml · stacks/infra/traefik/traefik.yaml · stacks/infra/traefik/dynamic/{middlewares,external}.yaml ·
+  full history: docs/plans/traefik-migration.md · repo-tracked reference: docs/architecture.md ·
+  Netbird control plane: self-hosted on Oracle VPS, not in this repo
+</footer>
+
+</body>
+</html>
